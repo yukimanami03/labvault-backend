@@ -78,7 +78,7 @@ const REQUEST_COLUMNS = `
   CASE WHEN br.status_id = 3 AND br.due_date < CURDATE() THEN DATEDIFF(CURDATE(), br.due_date) ELSE 0 END AS days_overdue,
   br.requested_at, br.borrow_date, br.due_date, br.reviewed_at, br.borrowed_at, br.returned_at,
   ec.condition_name AS return_condition,
-  e.asset_code, e.name AS equipment_name,
+  e.asset_code, e.name AS equipment_name, c.category_name,
   COALESCE(e.image_path, c.default_image_path) AS image_url`;
 
 const REQUEST_FROM = `

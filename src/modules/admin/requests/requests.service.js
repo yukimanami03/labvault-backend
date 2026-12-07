@@ -118,6 +118,7 @@ async function notifyWaitlist(conn, equipmentId) {
 async function markReturned(adminId, requestId, body) {
   const errors = {};
   const conditionId = readInt(body || {}, 'conditionId', errors, { label: 'Return condition', min: 1, max: 4 });
+  const adminNote = readString(body || {}, 'adminNote', errors, { label: 'Inspection note', max: 255, optional: true });
   throwIfErrors(errors);
 
   const notified = await withTransaction(async (conn) => {
@@ -132,7 +133,7 @@ async function markReturned(adminId, requestId, body) {
     const count = conditionId === CONDITION.GOOD ? await notifyWaitlist(conn, request.equipment_id) : 0;
     await logAction(conn, {
       adminId, action: ACTIONS.MARK_RETURNED, entityType: 'borrow_request', entityId: requestId,
-      details: `Returned in ${conditions[0].condition_name} condition`,
+      details: `Returned in ${conditions[0].condition_name} condition${adminNote ? `: ${adminNote}` : ''}`,
     });
     return count;
   });

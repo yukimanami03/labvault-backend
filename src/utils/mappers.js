@@ -32,6 +32,7 @@ function mapRequest(row) {
       id: row.equipment_id,
       assetCode: row.asset_code,
       name: row.equipment_name,
+      category: { name: row.category_name },
       imageUrl: row.image_url,
     },
     quantity: row.quantity,

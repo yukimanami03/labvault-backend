@@ -1,11 +1,12 @@
 const bcrypt = require('bcryptjs');
 const env = require('../../config/env');
-const { query } = require('../../config/db');
+const { pool, query } = require('../../config/db');
 const AppError = require('../../utils/AppError');
 const { signToken } = require('../../middleware/auth');
 const {
   STUDENT_ID_PATTERN,
   PERSON_NAME_PATTERN,
+  USERNAME_PATTERN,
   readString,
   readInt,
   readPassword,
@@ -142,6 +143,52 @@ async function getCurrentUser(auth) {
   return user;
 }
 
+async function getAuthStatus() {
+  const [row] = await query('SELECT COUNT(*) AS total FROM admin_account');
+  return {
+    adminInitialized: Number(row.total) > 0,
+    envPasscodeActive: false,
+    databaseMode: 'mysql',
+  };
+}
+
+async function setupAdmin(body) {
+  const errors = {};
+  const username = readString(body, 'username', errors, { label: 'Username', min: 3, max: 50 });
+  if (username && !USERNAME_PATTERN.test(username)) {
+    errors.username = 'Username may only contain letters, numbers, dots, dashes and underscores';
+  }
+  const fullName = readString(body, 'fullName', errors, { label: 'Full name', min: 2, max: 100 });
+  if (fullName && !PERSON_NAME_PATTERN.test(fullName)) errors.fullName = 'Enter a valid full name';
+  const positionTitle = readString(body, 'title', errors, { label: 'Position title', min: 2, max: 80 });
+  const password = readPassword(body.password, errors, 'password', 'Password');
+  throwIfErrors(errors);
+
+  const conn = await pool.getConnection();
+  let lockAcquired = false;
+  try {
+    const [lockRows] = await conn.query("SELECT GET_LOCK('labvault_admin_setup', 5) AS acquired");
+    lockAcquired = Number(lockRows[0]?.acquired) === 1;
+    if (!lockAcquired) throw AppError.conflict('Admin setup is busy. Please try again.');
+
+    const [admins] = await conn.query('SELECT COUNT(*) AS total FROM admin_account');
+    if (Number(admins[0].total) > 0) {
+      throw AppError.conflict('An admin account has already been initialized.');
+    }
+
+    const passwordHash = await bcrypt.hash(password, env.bcryptRounds);
+    const [result] = await conn.query(
+      'INSERT INTO admin_account (username, full_name, position_title, password_hash) VALUES (?, ?, ?, ?)',
+      [username, fullName, positionTitle, passwordHash]
+    );
+    const user = await getAdminProfile(result.insertId);
+    return { token: signToken({ id: result.insertId, role: 'admin' }), user };
+  } finally {
+    if (lockAcquired) await conn.query("SELECT RELEASE_LOCK('labvault_admin_setup')");
+    conn.release();
+  }
+}
+
 module.exports = {
   getStudentProfile,
   getAdminProfile,
@@ -150,4 +197,6 @@ module.exports = {
   loginStudent,
   loginAdmin,
   getCurrentUser,
+  getAuthStatus,
+  setupAdmin,
 };
